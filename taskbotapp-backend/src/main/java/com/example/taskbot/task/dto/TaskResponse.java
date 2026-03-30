@@ -1,4 +1,4 @@
-package com.example.taskbot.task.dto;
+﻿package com.example.taskbot.task.dto;
 
 import java.time.OffsetDateTime;
 
@@ -10,6 +10,7 @@ public record TaskResponse(
         OffsetDateTime dueAt,
         String priority,
         String status,
+        boolean allDay,
         String detail,
         String locationUrl,
         OffsetDateTime createdAt,

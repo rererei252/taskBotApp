@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -42,6 +43,8 @@ public class AiRecommendationService {
     private final String openAiModel;
     private final String openAiBaseUrl;
     private final int recommendationWindowDays;
+    private final int recommendationCooldownMinutes;
+    private final Map<String, CachedRecommendation> recommendationCache = new ConcurrentHashMap<>();
 
     public AiRecommendationService(
             TaskRepository taskRepository,
@@ -49,7 +52,8 @@ public class AiRecommendationService {
             @Value("${app.ai.openai.api-key:}") String openAiApiKey,
             @Value("${app.ai.openai.model:gpt-5-mini}") String openAiModel,
             @Value("${app.ai.openai.base-url:https://api.openai.com/v1}") String openAiBaseUrl,
-            @Value("${app.ai.recommendation-window-days:14}") int recommendationWindowDays
+            @Value("${app.ai.recommendation-window-days:14}") int recommendationWindowDays,
+            @Value("${app.ai.recommendation-cooldown-minutes:30}") int recommendationCooldownMinutes
     ) {
         this.taskRepository = taskRepository;
         this.objectMapper = objectMapper;
@@ -57,6 +61,7 @@ public class AiRecommendationService {
         this.openAiModel = openAiModel;
         this.openAiBaseUrl = openAiBaseUrl;
         this.recommendationWindowDays = recommendationWindowDays;
+        this.recommendationCooldownMinutes = recommendationCooldownMinutes;
         this.httpClient = HttpClient.newHttpClient();
     }
 
@@ -77,14 +82,42 @@ public class AiRecommendationService {
                 .limit(20)
                 .toList();
 
+        String cacheKey = buildCacheKey(userId, date);
+        String taskFingerprint = buildTaskFingerprint(tasks);
+        CachedRecommendation cached = recommendationCache.get(cacheKey);
+        OffsetDateTime now = OffsetDateTime.now(TOKYO_ZONE);
+
+        if (cached != null && cached.taskFingerprint().equals(taskFingerprint)) {
+            return cached.toResponse(openAiModel, true);
+        }
+
+        if (cached != null && now.isBefore(cached.nextRefreshAt())) {
+            return cached.toResponse(openAiModel, true);
+        }
+
         if (tasks.isEmpty()) {
-            return new AiTaskRecommendationResponse(openAiModel, List.of());
+            CachedRecommendation emptyCache = new CachedRecommendation(
+                    taskFingerprint,
+                    List.of(),
+                    now,
+                    now.plusMinutes(Math.max(1, recommendationCooldownMinutes))
+            );
+            recommendationCache.put(cacheKey, emptyCache);
+            return emptyCache.toResponse(openAiModel, true);
         }
 
         try {
             String prompt = buildPrompt(date, tasks);
             String responseText = requestRecommendations(prompt);
-            return new AiTaskRecommendationResponse(openAiModel, normalizeTaskTitles(parseRecommendations(responseText), tasks));
+            List<AiTaskRecommendationItem> recommendations = normalizeTaskTitles(parseRecommendations(responseText), tasks);
+            CachedRecommendation newCache = new CachedRecommendation(
+                    taskFingerprint,
+                    recommendations,
+                    now,
+                    now.plusMinutes(Math.max(1, recommendationCooldownMinutes))
+            );
+            recommendationCache.put(cacheKey, newCache);
+            return newCache.toResponse(openAiModel, false);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new AuthException("\u0041\u0049\u63d0\u6848\u306e\u53d6\u5f97\u4e2d\u306b\u51e6\u7406\u304c\u4e2d\u65ad\u3055\u308c\u307e\u3057\u305f\u3002");
@@ -319,5 +352,41 @@ public class AiRecommendationService {
             return trimmed;
         }
         return trimmed.substring(0, maxLength);
+    }
+
+    private String buildCacheKey(Long userId, LocalDate date) {
+        return userId + ":" + date;
+    }
+
+    private String buildTaskFingerprint(List<Task> tasks) {
+        if (tasks.isEmpty()) {
+            return "empty";
+        }
+
+        StringBuilder sb = new StringBuilder();
+        for (Task task : tasks) {
+            sb.append(task.getId())
+                    .append('|')
+                    .append(task.getUpdatedAt())
+                    .append(';');
+        }
+        return sb.toString();
+    }
+
+    private record CachedRecommendation(
+            String taskFingerprint,
+            List<AiTaskRecommendationItem> recommendations,
+            OffsetDateTime generatedAt,
+            OffsetDateTime nextRefreshAt
+    ) {
+        private AiTaskRecommendationResponse toResponse(String model, boolean cached) {
+            return new AiTaskRecommendationResponse(
+                    model,
+                    recommendations,
+                    generatedAt,
+                    nextRefreshAt,
+                    cached
+            );
+        }
     }
 }

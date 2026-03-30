@@ -179,27 +179,30 @@ const onSubmit = async () => {
     </div>
 
     <div class="auth-body">
-      <form class="form" @submit.prevent="onSubmit">
+      <form class="form" autocomplete="off" @submit.prevent="onSubmit">
         <input
           v-if="!isSignIn"
-          id="username"
+          id="signup-username"
+          name="signup-username"
           v-model="signupUsername"
           type="text"
-          autocomplete="username"
+          autocomplete="nickname"
           placeholder="ユーザー名をここに入力"
         />
 
         <input
-          id="email"
+          :id="isSignIn ? 'signin-email' : 'signup-email'"
+          :name="isSignIn ? 'signin-email' : 'signup-email'"
           v-model="email"
           type="email"
-          autocomplete="email"
+          :autocomplete="isSignIn ? 'username' : 'email'"
           placeholder="メールアドレスをここに入力"
         />
 
         <div class="password-field">
           <input
-            id="password"
+            :id="isSignIn ? 'signin-password' : 'signup-password'"
+            :name="isSignIn ? 'signin-password' : 'signup-password'"
             v-model="password"
             :type="showPassword ? 'text' : 'password'"
             :autocomplete="isSignIn ? 'current-password' : 'new-password'"
@@ -247,7 +250,8 @@ const onSubmit = async () => {
 
         <div v-if="!isSignIn" class="password-field">
           <input
-            id="confirmPassword"
+            id="signup-confirm-password"
+            name="signup-confirm-password"
             v-model="confirmPassword"
             :type="showSignupConfirmPassword ? 'text' : 'password'"
             autocomplete="new-password"
@@ -294,6 +298,12 @@ const onSubmit = async () => {
         </div>
 
         <p v-if="!isSignIn" class="signup-note">
+          ユーザー名は20文字以内で入力してください。<br />
+          使用できる文字は日本語・英字・空白のみです。<br />
+          記号と数字は使用できません。
+        </p>
+
+        <p v-if="!isSignIn" class="signup-note">
           パスワードは半角英数字と半角記号「.」「-」「_」のみで<br>8〜20文字に設定してください。<br />
           英字と数字を必ず1文字以上使用してください。<br />
           メールアドレスの一部をそのままパスワードに設定することは<br>できません。
@@ -316,6 +326,7 @@ const onSubmit = async () => {
         <a href="/auth/forgot-password">ログインできない方はこちら</a>
       </p>
     </div>
+
 
   </section>
 </template>
@@ -397,6 +408,21 @@ input[type='text'] {
   padding: 9px 2px;
   font-size: 15px;
   color: #3e3d3b;
+}
+
+input[type='email']:-webkit-autofill,
+input[type='password']:-webkit-autofill,
+input[type='text']:-webkit-autofill,
+input[type='email']:-webkit-autofill:hover,
+input[type='password']:-webkit-autofill:hover,
+input[type='text']:-webkit-autofill:hover,
+input[type='email']:-webkit-autofill:focus,
+input[type='password']:-webkit-autofill:focus,
+input[type='text']:-webkit-autofill:focus {
+  -webkit-text-fill-color: #3e3d3b;
+  -webkit-box-shadow: 0 0 0 1000px rgba(241, 234, 219, 0.92) inset;
+  box-shadow: 0 0 0 1000px rgba(241, 234, 219, 0.92) inset;
+  transition: background-color 9999s ease-out 0s;
 }
 
 input[type='email']:focus,
@@ -560,3 +586,5 @@ input[type='text']:focus {
   }
 }
 </style>
+
+

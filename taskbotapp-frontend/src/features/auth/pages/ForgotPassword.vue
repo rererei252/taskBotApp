@@ -57,7 +57,7 @@ const onSubmit = async (): Promise<void> => {
       <div class="forgot-badge">パスワード再設定</div>
 
       <p class="lead">
-        登録済みのメールアドレスまたはユーザーIDを入力してください。<br />
+        登録済みのメールアドレスを入力してください。<br />
         パスワード再設定用のリンクをメールでお送りします。
       </p>
 
@@ -67,7 +67,7 @@ const onSubmit = async (): Promise<void> => {
           type="email"
           inputmode="email"
           autocomplete="email"
-          placeholder="メールアドレスまたはユーザーIDをここに入力"
+          placeholder="メールアドレスをここに入力"
           required
         />
 
@@ -237,3 +237,4 @@ button:hover {
   }
 }
 </style>
+

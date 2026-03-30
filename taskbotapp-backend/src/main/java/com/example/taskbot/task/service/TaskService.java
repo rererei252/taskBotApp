@@ -1,4 +1,4 @@
-package com.example.taskbot.task.service;
+﻿package com.example.taskbot.task.service;
 
 import com.example.taskbot.auth.entity.User;
 import com.example.taskbot.auth.exception.AuthException;
@@ -8,6 +8,7 @@ import com.example.taskbot.task.dto.TaskResponse;
 import com.example.taskbot.task.entity.Task;
 import com.example.taskbot.task.repository.TaskRepository;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -16,6 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class TaskService {
+
+    private static final ZoneId TOKYO_ZONE = ZoneId.of("Asia/Tokyo");
 
     private final TaskRepository taskRepository;
     private final UserRepository userRepository;
@@ -30,16 +33,17 @@ public class TaskService {
         validateTaskRequest(request);
 
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new AuthException("ユーザーが見つかりません。"));
+                .orElseThrow(() -> new AuthException("ユーザーが見つかりません"));
 
         OffsetDateTime now = OffsetDateTime.now();
         Task task = new Task();
         task.setUser(user);
         task.setTitle(request.title().trim());
-        task.setStartAt(request.startAt());
-        task.setDueAt(request.dueAt());
+        task.setStartAt(normalizeStartAt(request));
+        task.setDueAt(normalizeDueAt(request));
         task.setPriority(request.priority().trim().toLowerCase());
         task.setStatus("todo");
+        task.setAllDay(Boolean.TRUE.equals(request.allDay()));
         task.setDetail(normalizeNullable(request.detail()));
         task.setLocationUrl(normalizeNullable(request.locationUrl()));
         task.setCreatedAt(now);
@@ -53,13 +57,14 @@ public class TaskService {
         validateTaskRequest(request);
 
         Task task = taskRepository.findOwnedTask(taskId, userId)
-                .orElseThrow(() -> new AuthException("対象のタスクが見つかりません。"));
+                .orElseThrow(() -> new AuthException("対象のタスクが見つかりません"));
 
         task.setTitle(request.title().trim());
-        task.setStartAt(request.startAt());
-        task.setDueAt(request.dueAt());
+        task.setStartAt(normalizeStartAt(request));
+        task.setDueAt(normalizeDueAt(request));
         task.setPriority(request.priority().trim().toLowerCase());
         task.setStatus(normalizeStatus(request.status(), task.getStatus()));
+        task.setAllDay(Boolean.TRUE.equals(request.allDay()));
         task.setDetail(normalizeNullable(request.detail()));
         task.setLocationUrl(normalizeNullable(request.locationUrl()));
         task.setUpdatedAt(OffsetDateTime.now());
@@ -70,7 +75,7 @@ public class TaskService {
     @Transactional
     public void deleteTask(Long userId, Long taskId) {
         Task task = taskRepository.findOwnedTask(taskId, userId)
-                .orElseThrow(() -> new AuthException("タスクが見つかりません。"));
+                .orElseThrow(() -> new AuthException("対象のタスクが見つかりません"));
 
         OffsetDateTime now = OffsetDateTime.now();
         task.setDeletedAt(now);
@@ -81,14 +86,13 @@ public class TaskService {
     @Transactional(readOnly = true)
     public List<TaskResponse> getMonthlyTasks(Long userId, int year, int month) {
         if (year < 2000 || year > 2100) {
-            throw new AuthException("年の指定が不正です。");
+            throw new AuthException("年の指定が不正です");
         }
         if (month < 1 || month > 12) {
-            throw new AuthException("月の指定が不正です。");
+            throw new AuthException("月の指定が不正です");
         }
 
-        ZoneId zone = ZoneId.of("Asia/Tokyo");
-        OffsetDateTime from = LocalDate.of(year, month, 1).atStartOfDay(zone).toOffsetDateTime();
+        OffsetDateTime from = LocalDate.of(year, month, 1).atStartOfDay(TOKYO_ZONE).toOffsetDateTime();
         OffsetDateTime to = from.plusMonths(1);
 
         return taskRepository.findMonthlyTasks(userId, from, to).stream()
@@ -97,16 +101,38 @@ public class TaskService {
     }
 
     private void validateTaskRequest(TaskCreateRequest request) {
-        if (request.dueAt().isBefore(request.startAt())) {
-            throw new AuthException("タスク締切日時は開始日時以降で入力してください。");
+        if (normalizeDueAt(request).isBefore(normalizeStartAt(request))) {
+            throw new AuthException("締切日時は開始日時以降にしてください");
         }
 
         if (request.locationUrl() != null && !request.locationUrl().isBlank()) {
             String url = request.locationUrl().trim();
             if (!url.startsWith("http://") && !url.startsWith("https://")) {
-                throw new AuthException("開催場所URLは http:// または https:// で入力してください。");
+                throw new AuthException("開催場所URLは http:// または https:// 形式で入力してください");
             }
         }
+    }
+
+    private OffsetDateTime normalizeStartAt(TaskCreateRequest request) {
+        if (!Boolean.TRUE.equals(request.allDay())) {
+            return request.startAt();
+        }
+
+        return request.startAt()
+                .atZoneSameInstant(TOKYO_ZONE)
+                .with(LocalTime.MIN)
+                .toOffsetDateTime();
+    }
+
+    private OffsetDateTime normalizeDueAt(TaskCreateRequest request) {
+        if (!Boolean.TRUE.equals(request.allDay())) {
+            return request.dueAt();
+        }
+
+        return request.dueAt()
+                .atZoneSameInstant(TOKYO_ZONE)
+                .with(LocalTime.of(23, 59, 59))
+                .toOffsetDateTime();
     }
 
     private String normalizeNullable(String value) {
@@ -136,6 +162,7 @@ public class TaskService {
                 task.getDueAt(),
                 task.getPriority(),
                 task.getStatus(),
+                task.isAllDay(),
                 task.getDetail(),
                 task.getLocationUrl(),
                 task.getCreatedAt(),

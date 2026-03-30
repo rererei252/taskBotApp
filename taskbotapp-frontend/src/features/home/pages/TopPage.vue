@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 type CalendarCell = {
   key: string
@@ -26,6 +26,7 @@ type TaskForm = {
   startTime: string
   dueDate: string
   dueTime: string
+  allDay: boolean
   priority: Priority
   status: TaskStatus
   detail: string
@@ -40,6 +41,7 @@ type TaskItem = {
   dueAt: string
   priority: Priority
   status: TaskStatus
+  allDay: boolean
   detail: string | null
   locationUrl: string | null
   createdAt: string
@@ -59,6 +61,9 @@ type AiRecommendationItem = {
 type AiRecommendationResponse = {
   model: string
   recommendations: AiRecommendationItem[]
+  generatedAt: string | null
+  nextRefreshAt: string | null
+  cached: boolean
 }
 
 const labels = {
@@ -80,6 +85,8 @@ const labels = {
   aiLoading: 'AI\u304c\u63d0\u6848\u3092\u751f\u6210\u4e2d\u3067\u3059...',
   aiEmpty: 'AI\u63d0\u6848\u306f\u307e\u3060\u3042\u308a\u307e\u305b\u3093',
   aiError: 'AI\u63d0\u6848\u306e\u53d6\u5f97\u306b\u5931\u6557\u3057\u307e\u3057\u305f',
+  aiCooldownPrefix: '\u30af\u30fc\u30eb\u30c0\u30a6\u30f3\u4e2d\u3067\u3059\u3002',
+  aiCooldownSuffix: '\u5f8c\u306b\u518d\u66f4\u65b0\u3092\u304a\u9858\u3044\u3057\u307e\u3059',
   aiScore: '\u30b9\u30b3\u30a2',
   aiNextAction: '\u6b21\u306e\u4e00\u624b',
   joinMeeting: '\u4f1a\u8b70\u3078\u53c2\u52a0',
@@ -111,6 +118,8 @@ const labels = {
   title: '\u30bf\u30b9\u30af\u540d',
   startAt: '\u30bf\u30b9\u30af\u958b\u59cb\u65e5\u6642',
   dueAt: '\u30bf\u30b9\u30af\u7de0\u5207\u65e5\u6642',
+  allDay: '\u7d42\u65e5\u30bf\u30b9\u30af',
+  allDayTime: '\u7d42\u65e5',
   priority: '\u512a\u5148\u5ea6',
   status: '\u30b9\u30c6\u30fc\u30bf\u30b9',
   locationUrl: '\u958b\u50ac\u5834\u6240URL',
@@ -199,6 +208,9 @@ const aiModel = ref('')
 const isLoadingAiRecommendations = ref(false)
 const aiRecommendationError = ref('')
 const hasLoadedAiRecommendations = ref(false)
+const aiRecommendationGeneratedAt = ref('')
+const aiRecommendationNextRefreshAt = ref('')
+const nowTick = ref(Date.now())
 const selectedTaskFilter = ref<TaskFilter>('open')
 const activeTaskFilter = ref<TaskFilter>('open')
 const taskForm = ref<TaskForm>({
@@ -207,6 +219,7 @@ const taskForm = ref<TaskForm>({
   startTime: '',
   dueDate: '',
   dueTime: '',
+  allDay: false,
   priority: 'medium',
   status: 'todo',
   detail: '',
@@ -223,6 +236,8 @@ const taskSubmitLabel = computed(() => {
 const taskDeleteLabel = computed(() => (isDeletingTask.value ? labels.deleting : labels.delete))
 
 let successNoticeTimer: ReturnType<typeof setTimeout> | null = null
+let aiCooldownTimer: ReturnType<typeof setInterval> | null = null
+const AI_RECOMMENDATION_STORAGE_KEY = 'taskbot.ai.recommendations.today'
 
 const toMonthKey = (year: number, month: number): string => `${year}-${String(month).padStart(2, '0')}`
 
@@ -352,20 +367,45 @@ const helpModalTitle = computed(() => {
   }
 })
 
-const helpModalBody = computed(() => {
+const helpModalLines = computed(() => {
   switch (helpModalKey.value) {
     case 'today':
-      return labels.helpTodayBody
+      return [
+        '選択した日に開始し、同じ日に締切を迎える当日タスクを表示します。',
+        '未完了・完了・すべてで絞り込みできます。',
+        'タスク行をクリックすると編集できます。',
+        '会議URLがある場合は、右側の「会議へ参加」から直接開けます。',
+      ]
     case 'active':
-      return labels.helpActiveBody
+      return [
+        '選択した日にかかっている複数日タスクを表示します。',
+        '当日開始かつ当日締切のタスクは上の当日タスクに表示されます。',
+        '未完了・完了・すべてで絞り込みできます。',
+        'タスク行をクリックすると編集できます。',
+      ]
     case 'calendar':
-      return labels.helpCalendarBody
+      return [
+        '月単位でタスク配置を確認するカレンダーです。',
+        '日付をクリックすると、その日の当日タスクと期間内タスクに切り替わります。',
+        '日付をダブルクリックすると、その日を初期値にしてタスク追加画面を開きます。',
+        '「本日へ」で当日に戻れます。',
+      ]
     case 'ai':
-      return labels.helpAiBody
+      return [
+        'AIが今日優先すべきタスクを提案します。',
+        '更新は手動です。連続実行を防ぐため、クールダウン中は再更新できません。',
+        '提案には理由、次の一手、残り日数、提案度を表示します。',
+        '前回取得した提案は保存され、ページを開き直しても再表示されます。',
+      ]
     case 'stats':
-      return labels.helpStatsBody
+      return [
+        '選択した年月のタスク状況を集計します。',
+        '年と月を変更して、任意の月の統計を確認できます。',
+        'カードを押すと、その条件に該当するタスク一覧を表示します。',
+        '統計はカレンダー月とは独立して切り替えできます。',
+      ]
     default:
-      return ''
+      return []
   }
 })
 
@@ -436,6 +476,10 @@ const priorityToChipColor = (
 }
 
 const formatCalendarEventTitle = (task: TaskItem, dateKey: string): string => {
+  if (task.allDay) {
+    return task.title
+  }
+
   const taskStart = new Date(task.startAt)
   const taskStartKey = toDateKey(taskStart)
   const time = new Intl.DateTimeFormat('ja-JP', {
@@ -477,6 +521,14 @@ const mockEventsByDate = computed<Record<string, CalendarEvent[]>>(() => {
 })
 
 const formatTaskTimeRange = (task: TaskItem): string => {
+  if (task.allDay) {
+    const fmt = new Intl.DateTimeFormat('ja-JP', {
+      month: 'numeric',
+      day: 'numeric',
+    })
+    return `${fmt.format(new Date(task.startAt))} ${labels.allDayTime}`
+  }
+
   const fmt = new Intl.DateTimeFormat('ja-JP', {
     month: 'numeric',
     day: 'numeric',
@@ -504,13 +556,71 @@ const composeIsoString = (dateValue: string, timeValue: string): string => {
   return new Date(`${dateValue}T${timeValue}`).toISOString()
 }
 
+const composeTaskStartIso = (): string => {
+  if (taskForm.value.allDay) {
+    return composeIsoString(taskForm.value.startDate, '00:00')
+  }
+  return composeIsoString(taskForm.value.startDate, taskForm.value.startTime)
+}
+
+const composeTaskDueIso = (): string => {
+  if (taskForm.value.allDay) {
+    return composeIsoString(taskForm.value.dueDate, '23:59')
+  }
+  return composeIsoString(taskForm.value.dueDate, taskForm.value.dueTime)
+}
+
+const currentAiDateKey = computed(() => toDateKey(new Date(nowTick.value)))
+
+const saveAiRecommendationsToStorage = (response: AiRecommendationResponse): void => {
+  localStorage.setItem(
+    AI_RECOMMENDATION_STORAGE_KEY,
+    JSON.stringify({
+      date: currentAiDateKey.value,
+      response,
+    })
+  )
+}
+
+const clearAiRecommendationState = (): void => {
+  aiRecommendations.value = []
+  aiModel.value = ''
+  aiRecommendationError.value = ''
+  aiRecommendationGeneratedAt.value = ''
+  aiRecommendationNextRefreshAt.value = ''
+  hasLoadedAiRecommendations.value = false
+}
+
+const loadAiRecommendationsFromStorage = (): boolean => {
+  const raw = localStorage.getItem(AI_RECOMMENDATION_STORAGE_KEY)
+  if (!raw) return false
+
+  try {
+    const parsed = JSON.parse(raw) as {
+      date?: string
+      response?: AiRecommendationResponse
+    }
+    if (!parsed.response || parsed.date !== currentAiDateKey.value) return false
+
+    aiRecommendations.value = parsed.response.recommendations ?? []
+    aiModel.value = parsed.response.model ?? ''
+    aiRecommendationGeneratedAt.value = parsed.response.generatedAt ?? ''
+    aiRecommendationNextRefreshAt.value = parsed.response.nextRefreshAt ?? ''
+    hasLoadedAiRecommendations.value = true
+    return true
+  } catch {
+    localStorage.removeItem(AI_RECOMMENDATION_STORAGE_KEY)
+    return false
+  }
+}
+
 const loadAiRecommendations = async (): Promise<void> => {
   isLoadingAiRecommendations.value = true
   aiRecommendationError.value = ''
 
   try {
     const response = await fetch(
-      `http://localhost:8080/api/ai/task-recommendations?date=${encodeURIComponent(getTodayDateKey())}`,
+      `http://localhost:8080/api/ai/task-recommendations?date=${encodeURIComponent(currentAiDateKey.value)}`,
       {
         method: 'GET',
         credentials: 'include',
@@ -526,21 +636,18 @@ const loadAiRecommendations = async (): Promise<void> => {
         // no-op
       }
       aiRecommendationError.value = message
-      aiRecommendations.value = []
-      aiModel.value = ''
-      hasLoadedAiRecommendations.value = true
       return
     }
 
     const data = (await response.json()) as AiRecommendationResponse
     aiRecommendations.value = data.recommendations ?? []
     aiModel.value = data.model ?? ''
+    aiRecommendationGeneratedAt.value = data.generatedAt ?? ''
+    aiRecommendationNextRefreshAt.value = data.nextRefreshAt ?? ''
     hasLoadedAiRecommendations.value = true
+    saveAiRecommendationsToStorage(data)
   } catch {
     aiRecommendationError.value = labels.aiError
-    aiRecommendations.value = []
-    aiModel.value = ''
-    hasLoadedAiRecommendations.value = true
   } finally {
     isLoadingAiRecommendations.value = false
   }
@@ -561,6 +668,59 @@ const recommendationMetaLabel = (item: AiRecommendationItem): string => {
 
   return `${daysText} / ${labels.aiScore}${item.priorityScore}`
 }
+
+const aiNextRefreshTimestamp = computed(() => {
+  if (!aiRecommendationNextRefreshAt.value) return 0
+  const time = new Date(aiRecommendationNextRefreshAt.value).getTime()
+  return Number.isFinite(time) ? time : 0
+})
+
+const isAiRefreshCoolingDown = computed(() => {
+  return aiNextRefreshTimestamp.value > 0 && aiNextRefreshTimestamp.value > nowTick.value
+})
+
+const aiCooldownMessage = computed(() => {
+  if (!isAiRefreshCoolingDown.value) return ''
+
+  const remainingMs = aiNextRefreshTimestamp.value - nowTick.value
+  const totalSeconds = Math.max(1, Math.ceil(remainingMs / 1000))
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  const remainingText =
+    minutes > 0
+      ? `\u3042\u3068${minutes}\u5206${seconds > 0 ? `${seconds}\u79d2` : ''}`
+      : `\u3042\u3068${seconds}\u79d2`
+
+  return `${labels.aiCooldownPrefix}${remainingText}${labels.aiCooldownSuffix}`
+})
+
+loadAiRecommendationsFromStorage()
+
+onMounted(() => {
+  aiCooldownTimer = setInterval(() => {
+    nowTick.value = Date.now()
+  }, 1000)
+})
+
+onUnmounted(() => {
+  if (aiCooldownTimer) {
+    clearInterval(aiCooldownTimer)
+    aiCooldownTimer = null
+  }
+})
+
+watch(
+  currentAiDateKey,
+  async (newDateKey, oldDateKey) => {
+    if (!oldDateKey || newDateKey === oldDateKey) return
+
+    clearAiRecommendationState()
+    const loaded = loadAiRecommendationsFromStorage()
+    if (!loaded) {
+      await loadAiRecommendations()
+    }
+  }
+)
 
 const loadTasksForMonth = async (year: number, month: number, force = false): Promise<void> => {
   const monthKey = toMonthKey(year, month)
@@ -655,12 +815,22 @@ const resetTaskForm = (): void => {
     startTime: '',
     dueDate: selectedDateKey.value,
     dueTime: '',
+    allDay: false,
     priority: 'medium',
     status: 'todo',
     detail: '',
     locationUrl: '',
   }
 }
+
+watch(
+  () => taskForm.value.allDay,
+  (allDay) => {
+    if (!allDay) return
+    taskForm.value.startTime = ''
+    taskForm.value.dueTime = ''
+  }
+)
 
 const openTaskModal = (task?: TaskItem): void => {
   if (task) {
@@ -671,6 +841,7 @@ const openTaskModal = (task?: TaskItem): void => {
       startTime: toTimeValue(task.startAt),
       dueDate: toDateValue(task.dueAt),
       dueTime: toTimeValue(task.dueAt),
+      allDay: task.allDay,
       priority: task.priority,
       status: task.status,
       detail: task.detail ?? '',
@@ -750,11 +921,11 @@ const onOverlayClick = (event: MouseEvent): void => {
 
 const validateTaskForm = (): string => {
   if (!taskForm.value.title.trim()) return labels.requiredTitle
-  if (!taskForm.value.startDate || !taskForm.value.startTime) return labels.requiredStart
-  if (!taskForm.value.dueDate || !taskForm.value.dueTime) return labels.requiredDue
+  if (!taskForm.value.startDate || (!taskForm.value.allDay && !taskForm.value.startTime)) return labels.requiredStart
+  if (!taskForm.value.dueDate || (!taskForm.value.allDay && !taskForm.value.dueTime)) return labels.requiredDue
 
-  const start = new Date(`${taskForm.value.startDate}T${taskForm.value.startTime}`).getTime()
-  const due = new Date(`${taskForm.value.dueDate}T${taskForm.value.dueTime}`).getTime()
+  const start = new Date(composeTaskStartIso()).getTime()
+  const due = new Date(composeTaskDueIso()).getTime()
   if (Number.isFinite(start) && Number.isFinite(due) && due < start) return labels.invalidRange
 
   const url = taskForm.value.locationUrl.trim()
@@ -783,8 +954,8 @@ const onSaveTask = async (): Promise<void> => {
   taskFormError.value = ''
 
   try {
-    const startAtIso = composeIsoString(taskForm.value.startDate, taskForm.value.startTime)
-    const dueAtIso = composeIsoString(taskForm.value.dueDate, taskForm.value.dueTime)
+    const startAtIso = composeTaskStartIso()
+    const dueAtIso = composeTaskDueIso()
 
     const requestUrl = isEditingTask.value
       ? `http://localhost:8080/api/tasks/${editingTaskId.value}`
@@ -801,6 +972,7 @@ const onSaveTask = async (): Promise<void> => {
         dueAt: dueAtIso,
         priority: taskForm.value.priority,
         status: taskForm.value.status,
+        allDay: taskForm.value.allDay,
         detail: taskForm.value.detail.trim() || null,
         locationUrl: taskForm.value.locationUrl.trim() || null,
       }),
@@ -981,7 +1153,7 @@ watch(
             </li>
           </ul>
 
-          <p v-else-if="!isLoadingTasks" class="empty-text empty-text-faint">{{ labels.noTasks }}</p>
+          <p v-else-if="!isLoadingTasks && !taskLoadError" class="empty-text empty-text-faint">{{ labels.noTasks }}</p>
         </div>
       </article>
 
@@ -1104,9 +1276,17 @@ watch(
             <h2>{{ labels.aiRecommend }}</h2>
             <button type="button" class="help-button" :aria-label="labels.helpAiTitle" @click="openHelpModal('ai')">?</button>
           </div>
-          <button type="button" class="today-button" @click="loadAiRecommendations">{{ labels.aiRefresh }}</button>
+          <button
+            type="button"
+            class="today-button"
+            :disabled="isLoadingAiRecommendations || isAiRefreshCoolingDown"
+            @click="loadAiRecommendations"
+          >
+            {{ labels.aiRefresh }}
+          </button>
         </header>
         <div class="panel-body panel-body-ai">
+          <p v-if="isAiRefreshCoolingDown" class="ai-cooldown-text">{{ aiCooldownMessage }}</p>
           <p v-if="isLoadingAiRecommendations" class="empty-text">{{ labels.aiLoading }}</p>
           <p v-else-if="aiRecommendationError" class="empty-text error-text">{{ aiRecommendationError }}</p>
           <ul v-else-if="aiRecommendations.length > 0" class="ai-recommendation-list">
@@ -1188,7 +1368,9 @@ watch(
           <button type="button" class="close-button" :aria-label="labels.close" @click="closeHelpModal">&times;</button>
         </header>
         <div class="help-modal-body">
-          <p>{{ helpModalBody }}</p>
+          <ul class="help-list">
+            <li v-for="(line, index) in helpModalLines" :key="`${helpModalKey}-${index}`">{{ line }}</li>
+          </ul>
         </div>
       </section>
     </div>
@@ -1247,7 +1429,7 @@ watch(
             <span>{{ labels.startAt }}</span>
             <div class="task-datetime-fields">
               <input v-model="taskForm.startDate" type="date" required />
-              <input v-model="taskForm.startTime" type="time" />
+              <input v-model="taskForm.startTime" type="time" :disabled="taskForm.allDay" />
             </div>
           </label>
 
@@ -1255,9 +1437,17 @@ watch(
             <span>{{ labels.dueAt }}</span>
             <div class="task-datetime-fields">
               <input v-model="taskForm.dueDate" type="date" required />
-              <input v-model="taskForm.dueTime" type="time" />
+              <input v-model="taskForm.dueTime" type="time" :disabled="taskForm.allDay" />
             </div>
           </label>
+
+          <div class="task-row task-row-checkbox">
+            <span>{{ labels.allDay }}</span>
+            <label class="checkbox-field">
+              <input v-model="taskForm.allDay" type="checkbox" />
+              <span>終日として扱う</span>
+            </label>
+          </div>
 
           <label class="task-row">
             <span>{{ labels.priority }}</span>
@@ -1476,6 +1666,11 @@ watch(
   font-size: 12px;
   padding: 0 8px;
   cursor: pointer;
+}
+
+.today-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .stats-selectors {
@@ -1869,6 +2064,13 @@ watch(
   margin-top: 6px;
 }
 
+.ai-cooldown-text {
+  margin: 0;
+  padding: 0 2px 10px;
+  color: #8a867d;
+  font-size: 12px;
+}
+
 .stats-summary {
   display: flex;
   align-items: end;
@@ -1984,6 +2186,18 @@ watch(
   padding: 18px 20px 22px;
 }
 
+.help-list {
+  margin: 0;
+  padding-left: 20px;
+  color: #4c4842;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.help-list li + li {
+  margin-top: 8px;
+}
+
 .help-modal-body p {
   margin: 0;
   color: #4c4842;
@@ -2071,6 +2285,30 @@ watch(
   display: grid;
   grid-template-columns: minmax(0, 1fr) 140px;
   gap: 10px;
+}
+
+.task-datetime-fields input:disabled {
+  background: rgba(47, 44, 40, 0.08);
+  color: rgba(47, 44, 40, 0.6);
+  cursor: not-allowed;
+}
+
+.task-row-checkbox {
+  align-items: center;
+}
+
+.checkbox-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: #2f2c28;
+  font-size: 14px;
+}
+
+.checkbox-field input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
 }
 
 .task-row-detail {

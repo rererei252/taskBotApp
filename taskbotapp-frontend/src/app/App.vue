@@ -4,6 +4,7 @@ import AuthLayout from './layouts/AuthLayout.vue'
 import DefaultLayout from './layouts/DefaultLayout.vue'
 import TopPage from '../features/home/pages/TopPage.vue'
 import AccountPage from '../features/account/pages/AccountPage.vue'
+import TaskListPage from '../features/task/pages/TaskListPage.vue'
 import LoginPage from '../features/auth/pages/LoginPage.vue'
 import VerifyPage from '../features/auth/pages/VerifyPage.vue'
 import ForgotPassword from '../features/auth/pages/ForgotPassword.vue'
@@ -13,6 +14,7 @@ const isCheckingSession = ref(true)
 const path = computed(() => window.location.pathname)
 const isTopPath = computed(() => path.value === '/top')
 const isAccountPath = computed(() => path.value === '/account')
+const isTaskListPath = computed(() => path.value === '/tasks')
 const isVerifyPath = computed(() => path.value.startsWith('/auth/verify'))
 const isForgotPasswordPath = computed(() => path.value === '/auth/forgot-password')
 const isResetPasswordPath = computed(() => path.value === '/auth/password-reset')
@@ -31,11 +33,11 @@ const checkSession = async (): Promise<void> => {
       return
     }
 
-    if (window.location.pathname === '/top' || window.location.pathname === '/account') {
+    if (window.location.pathname === '/top' || window.location.pathname === '/account' || window.location.pathname === '/tasks') {
       window.location.href = '/'
     }
   } catch {
-    if (window.location.pathname === '/top' || window.location.pathname === '/account') {
+    if (window.location.pathname === '/top' || window.location.pathname === '/account' || window.location.pathname === '/tasks') {
       window.location.href = '/'
     }
   } finally {
@@ -54,6 +56,10 @@ onMounted(() => {
   <template v-else>
     <DefaultLayout v-if="isTopPath" :full-width="true">
       <TopPage />
+    </DefaultLayout>
+
+    <DefaultLayout v-else-if="isTaskListPath" :full-width="true">
+      <TaskListPage />
     </DefaultLayout>
 
     <DefaultLayout v-else-if="isAccountPath" :full-width="true">

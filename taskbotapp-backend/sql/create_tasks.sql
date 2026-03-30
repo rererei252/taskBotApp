@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS tasks (
+﻿CREATE TABLE IF NOT EXISTS tasks (
     id BIGSERIAL PRIMARY KEY,
     user_id BIGINT NOT NULL,
     title VARCHAR(100) NOT NULL,
@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     due_at TIMESTAMPTZ NOT NULL,
     priority VARCHAR(10) NOT NULL CHECK (priority IN ('low', 'medium', 'high')),
     status VARCHAR(10) NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'done')),
+    all_day BOOLEAN NOT NULL DEFAULT FALSE,
     detail TEXT NULL,
     location_url TEXT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),

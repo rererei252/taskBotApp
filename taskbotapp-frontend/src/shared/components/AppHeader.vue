@@ -9,7 +9,7 @@ type MeResponse = {
   username?: string
 }
 
-const username = ref('ユーザ名')
+const username = ref('ユーザー名')
 const isLoggingOut = ref(false)
 
 const fetchCurrentUser = async (): Promise<void> => {
@@ -56,8 +56,7 @@ onMounted(() => {
       <a class="brand" href="/top"><strong>タスク缶</strong></a>
       <nav v-if="showNav" class="nav" aria-label="global navigation">
         <a href="/top">Top</a>
-        <a href="#">タスク一覧</a>
-        <a href="#" aria-label="通知">🔔</a>
+        <a href="/tasks">タスク一覧</a>
         <div class="user-menu">
           <button class="user-trigger" type="button">
             {{ username }} <span class="caret">▼</span>

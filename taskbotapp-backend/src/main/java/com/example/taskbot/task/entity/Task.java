@@ -39,6 +39,9 @@ public class Task {
     @Column(nullable = false, length = 10)
     private String status;
 
+    @Column(name = "all_day", nullable = false)
+    private boolean allDay;
+
     @Column
     private String detail;
 
@@ -108,6 +111,14 @@ public class Task {
 
     public String getDetail() {
         return detail;
+    }
+
+    public boolean isAllDay() {
+        return allDay;
+    }
+
+    public void setAllDay(boolean allDay) {
+        this.allDay = allDay;
     }
 
     public void setDetail(String detail) {

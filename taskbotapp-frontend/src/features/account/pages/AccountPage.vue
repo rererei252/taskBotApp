@@ -1,7 +1,7 @@
 ﻿<script setup lang="ts">
 import { onMounted, ref } from 'vue'
 
-type MenuKey = 'basic' | 'account' | 'notice'
+type MenuKey = 'basic' | 'account'
 type ProfileResponse = {
   username?: string | null
   email?: string | null
@@ -85,11 +85,21 @@ const onSaveProfile = async (): Promise<void> => {
         profileImageUrl: profileImageUrl.value || null,
       }),
     })
-    if (!res.ok) throw new Error('failed')
+
+    if (!res.ok) {
+      let messageText = '保存に失敗しました。'
+      try {
+        const data = (await res.json()) as { message?: string }
+        if (data?.message) messageText = data.message
+      } catch {
+        // no-op
+      }
+      throw new Error(messageText)
+    }
 
     success.value = '保存しました。'
-  } catch {
-    error.value = '保存に失敗しました。'
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '保存に失敗しました。'
   } finally {
     isSaving.value = false
   }
@@ -187,14 +197,6 @@ const onPickImage = (event: Event): void => {
           アカウント管理
         </button>
 
-        <button
-          type="button"
-          class="sidebar-item"
-          :class="{ 'is-active': selectedMenu === 'notice' }"
-          @click="selectMenu('notice')"
-        >
-          通知設定
-        </button>
       </nav>
     </aside>
 
@@ -263,7 +265,6 @@ const onPickImage = (event: Event): void => {
           </button>
         </div>
       </div>
-      <div v-else>通知設定の中身</div>
     </section>
   </section>
 </template>
