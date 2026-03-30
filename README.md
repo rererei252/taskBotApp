@@ -1,99 +1,145 @@
-﻿# TaskBotApp
+# TaskBotApp
 
-TaskBotApp は、`Spring Boot` バックエンドと `Vue 3 + Vite` フロントエンドで構成されたアプリです。
+TaskBotApp は、Spring Boot と Vue 3 で構築した個人向けタスク管理アプリです。  
+認証、アカウント管理、タスク管理、カレンダー表示、AI によるおすすめ提案までを一貫して実装しています。
+
+## ポートフォリオ概要
+
+このアプリは、単純な Todo アプリではなく、日常利用を前提にした「使い続けられるタスク管理」を意識して作成しました。  
+転職用ポートフォリオとしては、以下の点を見てもらいたいと考えています。
+
+- 認証から日常利用画面までを一貫して設計・実装していること
+- UI だけでなく、入力制約、エラーハンドリング、状態管理まで含めて整えていること
+- AI 機能を無制限に叩かず、クールダウンやキャッシュでコスト制御していること
+- 将来のチーム利用や本番運用も見据えて、構成を分離していること
+
+## 開発背景
+
+- 単日タスクと複数日にまたがるタスクが混ざると、当日にやるべきことが見えにくい
+- カレンダーと一覧を往復せず、1 画面で判断しやすい構成にしたい
+- AI を入れるなら、単なる文章生成ではなく、優先判断の補助にしたい
+
+そのため、Top 画面に以下を集約しています。
+
+- 当日タスク
+- 期間内タスク
+- カレンダー
+- AI おすすめタスク
+- 統計
+
+## 技術スタック
+
+- バックエンド: Spring Boot / Spring MVC / Spring Data JPA / PostgreSQL
+- フロントエンド: Vue 3 / Vite / TypeScript
+- AI: OpenAI API
+
+## 主な機能
+
+### 認証
+
+- サインアップ
+- ログイン / ログアウト
+- メール認証
+- パスワード再設定
+
+### ホーム
+
+- 当日タスク
+- 期間内タスク
+- 月間カレンダー
+- AI おすすめタスク
+- 統計表示
+
+### タスク管理
+
+- タスク作成 / 編集 / 削除
+- 終日タスク対応
+- 会議 URL 設定
+- カレンダーセルのチップ表示
+- タスク一覧ページ
+
+### アカウント
+
+- 基本設定
+- アカウント管理
+- プロフィール画像アップロード
+- 退会
+
+## 実装上の工夫
+
+### 1. タスクの見せ方を分離
+
+- 当日タスク: 開始日と締切日が同じ単日タスク
+- 期間内タスク: 選択日にかかっている複数日タスク
+- 終日タスク: 1 日を通して扱うタスク
+
+単日タスクと継続タスクを分けることで、Top 画面を見た瞬間に優先判断しやすくしています。
+
+### 2. AI 機能のコスト制御
+
+- AI 提案は手動更新
+- クールダウン中は再実行不可
+- 同条件では前回結果を再利用
+- localStorage とサーバー側キャッシュで前回提案を保持
+
+AI を入れるだけでなく、利用コストと UX の両方を考慮して設計しています。
+
+### 3. バリデーションの明示
+
+- 新規登録画面にユーザー名ルールを表示
+- バックエンド DTO に日本語バリデーションメッセージを設定
+- アカウント設定保存時もバックエンドエラーをそのまま表示
+
+### 4. 会議導線の追加
+
+- タスクに開催場所 URL を設定可能
+- URL があるタスクは一覧から `会議へ参加` が可能
+
+## タスク一覧ページの位置づけ
+
+Top 画面は日次利用向け、タスク一覧ページは検索・絞り込み向けです。  
+一覧ページでは以下を提供しています。
+
+- 月単位での一覧表示
+- キーワード検索
+- ステータス絞り込み
+- 優先度絞り込み
+- 並び替え
+- 行クリックで編集
 
 ## ディレクトリ構成
 
-- `taskbotapp-backend`: Spring Boot アプリ
-- `taskbotapp-frontend`: Vue 3 + Vite アプリ
+- `taskbotapp-backend`: Spring Boot API
+- `taskbotapp-frontend`: Vue 3 フロントエンド
+- `taskbotapp-backend/sql`: テーブル作成・更新用 SQL
+- `docs`: 設計補足資料
 
-## 前提環境
+## セットアップ
 
-- `Java 21`
-- `Node.js 18+`（推奨: LTS）
-- `npm`
-- `PostgreSQL 16+`（推奨）
+### 前提
 
-## PostgreSQL 設定
+- Java 21
+- Node.js 18 以上
+- npm
+- PostgreSQL
 
-バックエンドは以下を既定値として PostgreSQL に接続します。
-
-- DB名: `taskkan_db`
-- URL: `jdbc:postgresql://localhost:5432/taskkan_db`
-- ユーザー: `postgres`
-- パスワード: `postgres`
-
-必要に応じて環境変数で上書きできます。
-
-- `DB_URL`
-- `DB_USERNAME`
-- `DB_PASSWORD`
-
-## 認証 API
-
-- `POST /api/auth/signup`
-- `POST /api/auth/login`
-- `GET /api/auth/verify?token=...`
-
-## メール設定の恒久化（Gmail / 完全無料）
-
-`taskbotapp-backend/src/main/resources/application-local.properties` を作成して、SMTP情報を保存します。
-
-1. テンプレートをコピー
+### バックエンド
 
 ```powershell
 cd taskbotapp-backend
 Copy-Item src/main/resources/application-local.properties.example src/main/resources/application-local.properties
 ```
 
-2. `application-local.properties` の値を編集
-   - `spring.mail.username` に Gmail アドレス
-   - `spring.mail.password` に Google アプリパスワード（16桁）
-   - `app.auth.mail-from` に同じ Gmail アドレス
+`application-local.properties` に、ローカル用の DB 接続情報、SMTP、OpenAI API キーなどを設定してください。
 
-3. Google アカウント側で 2 段階認証を有効化し、アプリパスワードを発行
-   - 通常のログインパスワードは SMTP 送信に使えません
-
-4. `local` プロファイルで起動
+起動:
 
 ```powershell
 cd taskbotapp-backend
-.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local"
+.\mvnw.cmd --% spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
-### signup リクエスト例
-
-```json
-{
-  "username": "taro",
-  "email": "taro@example.com",
-  "password": "abc12345"
-}
-```
-
-### login リクエスト例
-
-```json
-{
-  "email": "taro@example.com",
-  "password": "abc12345"
-}
-```
-
-## 起動方法
-
-### 1. バックエンドを起動
-
-```powershell
-cd taskbotapp-backend
-.\mvnw.cmd spring-boot:run
-```
-
-起動後、`http://localhost:8080/` にアクセスすると `TaskBot is running.` が表示されます。
-
-### 2. フロントエンドを起動
-
-別ターミナルで実行:
+### フロントエンド
 
 ```powershell
 cd taskbotapp-frontend
@@ -101,29 +147,83 @@ npm install
 npm run dev
 ```
 
-起動後、表示された URL（通常は `http://localhost:5173/`）にアクセスしてください。
+## データベース
 
-## ビルド
+### 主なテーブル
 
-### フロントエンド
+- `users`
+- `password_reset_tokens`
+- `tasks`
 
-```powershell
-cd taskbotapp-frontend
-npm run build
-```
+### 追加 SQL
 
-### バックエンド
+終日タスク対応後は以下も適用してください。
 
-```powershell
-cd taskbotapp-backend
-.\mvnw.cmd clean package
-```
+- `taskbotapp-backend/sql/add_all_day_to_tasks.sql`
 
 ## テスト
 
-### バックエンド
+### 現在のテスト対象
+
+- Spring Boot の起動確認
+- DTO バリデーションの単体テスト
+- フロントエンドの型チェック
+
+### 実行例
 
 ```powershell
 cd taskbotapp-backend
 .\mvnw.cmd test
 ```
+
+```powershell
+cd taskbotapp-frontend
+npm run type-check
+```
+
+## CI
+
+GitHub Actions で以下を自動実行する構成です。
+
+- バックエンドのテスト
+- フロントエンドの型チェック
+
+## セキュリティで意識している点
+
+- API キーをフロントに置かない
+- 認証状態は Cookie ベースで管理
+- パスワードは平文保存しない
+- DTO バリデーションで入力制約を明示
+- メールアドレス変更は現時点で読み取り専用
+
+## 運用観点
+
+- OpenAI API は手動更新 + クールダウンで無駄打ちを防止
+- AI 提案はキャッシュして再利用
+- 設定値と秘密情報を分離
+- 将来的には構造化ログ、監視、利用状況分析を追加予定
+
+## 補足ドキュメント
+
+- `docs/architecture.md`: 画面構成、データ構成、運用観点の整理
+
+## 苦労した点
+
+- ログインと新規登録でブラウザ自動補完が干渉しやすかった
+- AI 機能は、精度だけでなくコスト制御も必要だった
+- フロント文言とバックエンド仕様の整合が崩れると UX が悪くなるため、継続的に調整した
+
+## 今後の改善候補
+
+- 通知機能
+- 複数ユーザー共有
+- クラウド画像保存
+- テスト拡充
+- CI/CD の拡充
+- 本番デプロイ
+
+## ポートフォリオとして見せたい点
+
+- 機能追加だけでなく、UX とコストの両方を考慮して改善していること
+- 認証、アカウント、タスク管理、AI 提案までを一貫して設計していること
+- 日常利用と将来拡張の両方を意識して画面構成を分けていること
